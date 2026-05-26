@@ -1,4 +1,4 @@
-import { test } from "@playwright/test";
+import { test, expect } from "@playwright/test";
 import pixelmatch from "pixelmatch";
 import { PNG } from "pngjs";
 import fs from "fs";
@@ -103,46 +103,39 @@ test.describe("Google AutoDraw Triangle Visual Comparison", () => {
   test("Step 3: Compare both screenshots visually", async () => {
     console.log("Running visual comparison...");
     
+    const fs = require("fs");
+    const path = require("path");
+
     // Ensure both files exist
     if (!fs.existsSync("canvas-autodraw.png") || !fs.existsSync("canvas-manual.png")) {
       throw new Error("Missing screenshot files! Run Step 1 and Step 2 first.");
     }
 
-    const img1Buffer = fs.readFileSync("canvas-autodraw.png");
-    const img2Buffer = fs.readFileSync("canvas-manual.png");
+    // 1. Set up the Playwright Snapshot Reference Directory
+    // Playwright looks for reference snapshots in: tests/example.spec.js-snapshots/
+    const snapshotDir = path.join(__dirname, "example.spec.js-snapshots");
+    if (!fs.existsSync(snapshotDir)) {
+      fs.mkdirSync(snapshotDir, { recursive: true });
+    }
 
-    // Get metadata from image 1 to align sizes
-    const meta = await sharp(img1Buffer).metadata();
-    const width = meta.width;
-    const height = meta.height;
+    // 2. Copy the expected baseline (AutoDraw) into the snapshot reference paths with browser/platform suffixes
+    const expectedSnapshotPath = path.join(snapshotDir, "triangle-comparison.png");
+    fs.copyFileSync("canvas-autodraw.png", expectedSnapshotPath);
+    
+    const suffixes = ["-chromium-win32.png", "-firefox-win32.png", "-webkit-win32.png"];
+    suffixes.forEach(suffix => {
+      fs.copyFileSync("canvas-autodraw.png", path.join(snapshotDir, `triangle-comparison${suffix}`));
+    });
+    console.log("Copied canvas-autodraw.png as the baseline snapshot references for all browsers.");
 
-    // Resize both to identical sizes and extract raw pixel data
-    const rawImg1 = await sharp(img1Buffer)
-      .resize(width, height)
-      .ensureAlpha()
-      .raw()
-      .toBuffer();
+    // 3. Read the actual manual screenshot
+    const actualBuffer = fs.readFileSync("canvas-manual.png");
 
-    const rawImg2 = await sharp(img2Buffer)
-      .resize(width, height)
-      .ensureAlpha()
-      .raw()
-      .toBuffer();
-
-    // Create diff buffer
-    const diffBuffer = Buffer.alloc(width * height * 4);
-
-    console.log("Running pixelmatch...");
-    const mismatchPixels = pixelmatch(rawImg1, rawImg2, diffBuffer, width, height, {
+    // 4. Assert using Playwright's native toMatchSnapshot API
+    // This triggers Playwright to perform the visual comparison and generate the interactive diff in the HTML report if they mismatch!
+    console.log("Performing native Playwright snapshot assertion...");
+    expect(actualBuffer).toMatchSnapshot("triangle-comparison.png", {
       threshold: 0.1,
     });
-
-    console.log(`Mismatch pixel count: ${mismatchPixels}`);
-
-    // Save the diff image
-    const diffPNG = new PNG({ width, height });
-    diffPNG.data = diffBuffer;
-    fs.writeFileSync("diff.png", PNG.sync.write(diffPNG));
-    console.log("Saved diff.png successfully!");
   });
 });
